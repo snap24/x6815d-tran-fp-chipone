@@ -1,6 +1,6 @@
 # Infinix X6815D (MT6877) Chipone Fingerprint Driver (`tran_fp`)
 
-Clean-room kernel-side wrapper driver (`tran_fp` / `/dev/fpsensor`) for the **Chipone `ICNF7319AL`** fingerprint sensor on the Infinix X6815D (`MT6877`), targeting [`mt6877-transsion/android_kernel_infinix_mt6877`](https://github.com/mt6877-transsion/android_kernel_infinix_mt6877) (`lineage-23.2`, Linux `4.19.325`).
+Reverse-engineered kernel-side wrapper driver (`tran_fp` / `/dev/fpsensor`) for interoperability with the **Chipone `ICNF7319AL`** fingerprint sensor on the Infinix X6815D (`MT6877`), targeting [`mt6877-transsion/android_kernel_infinix_mt6877`](https://github.com/mt6877-transsion/android_kernel_infinix_mt6877) (`lineage-23.2`, Linux `4.19.325`).
 
 Fingerprint matching and template storage stay entirely inside **Trustonic TEE (`fpCoreTA`)** and the vendor HAL (`/vendor/lib64/hw/fingerprint.default.so`). This repo contains **only** the working fingerprint fix — no Wi-Fi/BT, KernelSU, or other sensor experiments.
 
@@ -65,6 +65,8 @@ Ensure `CONFIG_TRAN_FINGERPRINT=y` is enabled in your defconfig, then rebuild `I
 
 ## Limitations
 - Implements **Chipone** (`ICNF7319AL` / `ICNF7312BL` / `ICNF7332AL`) only. If another X6815D hardware SKU ships with a different vendor sensor (e.g., Silead, Focaltech, Goodix), it will not be handled by this file alone.
+- If the SPI chip ID probe fails to match `0x71–0x73`, `ic_name` still falls back to `ICNF7319AL`; only tested X6815D units with `ICNF7319AL` are verified.
+- Check your device's DTB and `regulator_summary` before porting to other MT6877 models to confirm `vmch-supply` is dedicated to the fingerprint sensor and not shared with an SD slot.
 
 ## License
 `GPL-2.0`

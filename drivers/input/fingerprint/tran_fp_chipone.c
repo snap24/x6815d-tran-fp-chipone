@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * Clean-room Chipone fingerprint wrapper driver (tran_fp / fpsensor)
- * for Infinix X6815D (MT6877, ICNF7319).
+ * Reverse-engineered Chipone fingerprint wrapper driver (tran_fp / fpsensor)
+ * for interoperability on Infinix X6815D (MT6877, ICNF7319).
  *
  * Implements only the kernel-side hardware wrapper (regulator, pinctrl, GPIOs,
  * SPI clock toggle, IRQ/poll/wakeup signaling, sysfs, proc, and /dev/fpsensor
@@ -98,7 +98,6 @@ struct tran_fp_data {
 	int cancel_wait;
 	int report_blankon;
 	u8 fp_status;		/* 1=screen on, 0=screen off */
-	int removed;
 
 	/* Clocks */
 	bool clk_enabled;
@@ -373,23 +372,30 @@ static int cf_spi_xfer_one(struct spi_device *spi, const u8 *tx, u8 *rx, size_t 
 
 static int cf_read_chip_id(struct tran_fp_data *fp, u8 *id_hi, u8 *id_lo)
 {
-	u8 tx1[6] = { 0x08, 0x55, 0x00, 0x00, 0x00, 0x00 };
-	u8 tx2[7] = { 0x00 };
-	u8 rx[16] = { 0 };
-	int tries, ret;
+	static const u8 cmd1[6] = { 0x08, 0x55, 0x00, 0x00, 0x00, 0x00 };
+	u8 *tx1, *tx2, *rx;
+	int tries, ret = -ENODEV;
+
+	tx1 = kmemdup(cmd1, sizeof(cmd1), GFP_KERNEL);
+	tx2 = kzalloc(7, GFP_KERNEL);
+	rx = kzalloc(16, GFP_KERNEL);
+	if (!tx1 || !tx2 || !rx) {
+		ret = -ENOMEM;
+		goto out;
+	}
 
 	tran_fp_reset_sensor(fp, 2000, 5000);
 
 	for (tries = 4; tries >= 0; tries--) {
-		memset(rx, 0, sizeof(rx));
-		ret = cf_spi_xfer_one(fp->spi, tx1, rx, sizeof(tx1));
+		memset(rx, 0, 16);
+		ret = cf_spi_xfer_one(fp->spi, tx1, rx, sizeof(cmd1));
 		if (ret) {
 			pr_err("tran_fp: chipone tx1 failed: %d\n", ret);
 			continue;
 		}
 
-		memset(rx, 0, sizeof(rx));
-		ret = cf_spi_xfer_one(fp->spi, tx2, rx, sizeof(tx2));
+		memset(rx, 0, 16);
+		ret = cf_spi_xfer_one(fp->spi, tx2, rx, 7);
 		if (ret) {
 			pr_err("tran_fp: chipone tx2 failed: %d\n", ret);
 			continue;
@@ -401,11 +407,17 @@ static int cf_read_chip_id(struct tran_fp_data *fp, u8 *id_hi, u8 *id_lo)
 		if (rx[1] >= 0x71 && rx[1] <= 0x73) {
 			*id_hi = rx[1];
 			*id_lo = rx[2];
-			return 0;
+			ret = 0;
+			goto out;
 		}
 	}
 
-	return -ENODEV;
+	ret = -ENODEV;
+out:
+	kfree(rx);
+	kfree(tx2);
+	kfree(tx1);
+	return ret;
 }
 
 /* ---------- /proc/fpsensor ---------- */
@@ -498,15 +510,23 @@ static int tran_fp_release(struct inode *inode, struct file *filp)
 {
 	struct tran_fp_data *fp = filp->private_data;
 
+	if (!fp)
+		return 0;
+
+	fasync_helper(-1, filp, 0, &fp->async_queue);
+
 	mutex_lock(&g_fp_list_lock);
-	if (fp) {
-		filp->private_data = NULL;
-		if (fp->users > 0)
-			fp->users--;
-		if (fp->users == 0)
-			tran_fp_disable_irq(fp);
-		fasync_helper(-1, filp, 0, &fp->async_queue);
+	mutex_lock(&fp->buf_lock);
+	filp->private_data = NULL;
+	if (fp->users > 0)
+		fp->users--;
+	if (fp->users == 0) {
+		tran_fp_disable_irq(fp);
+		tran_fp_close_clock(fp);
+		fp->report_blankon = 0;
+		fp->cancel_wait = 0;
 	}
+	mutex_unlock(&fp->buf_lock);
 	mutex_unlock(&g_fp_list_lock);
 	return 0;
 }
@@ -580,9 +600,13 @@ static long tran_fp_ioctl(struct file *filp, unsigned int cmd, unsigned long arg
 					fp->irq, ret);
 				ret = 0;
 			}
-			tran_fp_open_clock(fp);
 			tran_fp_disable_irq(fp);
 		}
+		/* Every successful INIT ensures the SPI clock is enabled,
+		 * including after a HAL restart where irq_requested stays true
+		 * and release() closed the clock.
+		 */
+		tran_fp_open_clock(fp);
 		if (argp) {
 			u8 ver = 0;
 
@@ -650,11 +674,6 @@ static long tran_fp_ioctl(struct file *filp, unsigned int cmd, unsigned long arg
 			free_irq(fp->irq, fp);
 			fp->irq_requested = false;
 		}
-		if (fp->fb_registered) {
-			fb_unregister_client(&fp->fb_notifier);
-			fp->fb_registered = false;
-		}
-		fp->removed = 1;
 		break;
 
 	case FPSENSOR_IOC_CANCEL_WAIT:
@@ -727,10 +746,11 @@ static int tran_fp_parse_dts(struct tran_fp_data *fp)
 
 	fp->pinctrl = devm_pinctrl_get(dev);
 	if (IS_ERR_OR_NULL(fp->pinctrl)) {
-		pr_err("tran_fp: devm_pinctrl_get failed: %ld\n",
-		       PTR_ERR(fp->pinctrl));
+		int err = fp->pinctrl ? PTR_ERR(fp->pinctrl) : -ENODEV;
+
+		pr_err("tran_fp: devm_pinctrl_get failed: %d\n", err);
 		fp->pinctrl = NULL;
-		return -ENODEV;
+		return (err == -EPROBE_DEFER) ? -EPROBE_DEFER : -ENODEV;
 	}
 
 	fp->pin_rst_high = pinctrl_lookup_state(fp->pinctrl, "tran_fp_reset_high");
@@ -789,6 +809,8 @@ static int tran_fp_probe(struct spi_device *spi)
 		goto err_free;
 
 	ret = tran_fp_power_init(fp, true);
+	if (ret == -EPROBE_DEFER)
+		goto err_free;
 	if (ret)
 		pr_warn("tran_fp: power_init warning: %d\n", ret);
 
@@ -836,14 +858,14 @@ static int tran_fp_probe(struct spi_device *spi)
 	fp->miscdev.name = FPSENSOR_DEV_NAME;
 	fp->miscdev.fops = &tran_fp_fops;
 	fp->miscdev.mode = 0664;
+	g_fp = fp;
 	ret = misc_register(&fp->miscdev);
 	if (ret) {
+		g_fp = NULL;
 		pr_err("tran_fp: misc_register(%s) failed: %d\n",
 		       FPSENSOR_DEV_NAME, ret);
 		goto err_sysfs;
 	}
-
-	g_fp = fp;
 
 	fp->fb_notifier.notifier_call = cf_fb_notifier_callback;
 	ret = fb_register_client(&fp->fb_notifier);
@@ -937,10 +959,11 @@ MODULE_DEVICE_TABLE(of, tran_fp_of_match);
 
 static struct spi_driver tran_fp_driver = {
 	.driver = {
-		.name           = TRAN_FP_NAME,
-		.owner          = THIS_MODULE,
-		.of_match_table = tran_fp_of_match,
-		.pm             = &tran_fp_pm_ops,
+		.name                = TRAN_FP_NAME,
+		.owner               = THIS_MODULE,
+		.of_match_table      = tran_fp_of_match,
+		.pm                  = &tran_fp_pm_ops,
+		.suppress_bind_attrs = true,
 	},
 	.probe  = tran_fp_probe,
 	.remove = tran_fp_remove,
