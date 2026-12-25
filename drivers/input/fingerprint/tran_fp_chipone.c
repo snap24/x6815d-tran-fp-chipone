@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
+ * Copyright (C) 2026 snap24 <snap24@users.noreply.github.com>
+ *
  * Reverse-engineered Chipone fingerprint wrapper driver (tran_fp / fpsensor)
  * for interoperability on Infinix X6815D (MT6877, ICNF7319).
  *
@@ -982,5 +984,6 @@ static void __exit tran_fp_exit(void)
 late_initcall(tran_fp_init);
 module_exit(tran_fp_exit);
 
+MODULE_AUTHOR("snap24 <snap24@users.noreply.github.com>");
 MODULE_DESCRIPTION("Infinix X6815D Chipone fpsensor tran_fp wrapper driver");
 MODULE_LICENSE("GPL v2");

@@ -68,5 +68,8 @@ Ensure `CONFIG_TRAN_FINGERPRINT=y` is enabled in your defconfig, then rebuild `I
 - If the SPI chip ID probe fails to match `0x71–0x73`, `ic_name` still falls back to `ICNF7319AL`; only tested X6815D units with `ICNF7319AL` are verified.
 - Check your device's DTB and `regulator_summary` before porting to other MT6877 models to confirm `vmch-supply` is dedicated to the fingerprint sensor and not shared with an SD slot.
 
+## Author
+- **snap24** ([@snap24](https://github.com/snap24)) — [`snap24/x6815d-tran-fp-chipone`](https://github.com/snap24/x6815d-tran-fp-chipone)
+
 ## License
 `GPL-2.0`

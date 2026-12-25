@@ -1,17 +1,19 @@
-From cc37d3bc2c4543dbbd091d36a068e9183ed18041 Mon Sep 17 00:00:00 2001
+From 5e48f4e02c8ba6140c1b4ce371a09b6e2225959c Mon Sep 17 00:00:00 2001
 From: snap24 <snap24@users.noreply.github.com>
-Date: Fri, 25 Dec 2026 08:47:53 +0530
+Date: Fri, 25 Dec 2026 09:26:36 +0530
 Subject: [PATCH] input: fingerprint: add Chipone tran_fp driver (X6815D)
 
 Reverse-engineered kernel-side wrapper driver (tran_fp / /dev/fpsensor)
 for interoperability with Chipone ICNF7319AL on Infinix X6815D (MT6877),
 including v1.1 HAL restart, locking, unbind, deferred-probe, and DMA-safe
 buffer fixes.
+
+Signed-off-by: snap24 <snap24@users.noreply.github.com>
 ---
  drivers/input/Makefile                      |   1 +
  drivers/input/fingerprint/Makefile          |   2 +
- drivers/input/fingerprint/tran_fp_chipone.c | 986 ++++++++++++++++++++
- 3 files changed, 989 insertions(+)
+ drivers/input/fingerprint/tran_fp_chipone.c | 989 ++++++++++++++++++++
+ 3 files changed, 992 insertions(+)
  create mode 100644 drivers/input/fingerprint/Makefile
  create mode 100644 drivers/input/fingerprint/tran_fp_chipone.c
 
@@ -34,12 +36,14 @@ index 000000000..62c89c777
 +obj-$(CONFIG_TRAN_FINGERPRINT) += tran_fp_chipone.o
 diff --git a/drivers/input/fingerprint/tran_fp_chipone.c b/drivers/input/fingerprint/tran_fp_chipone.c
 new file mode 100644
-index 000000000..06a3657f3
+index 000000000..7a7a4a1f8
 --- /dev/null
 +++ b/drivers/input/fingerprint/tran_fp_chipone.c
-@@ -0,0 +1,986 @@
+@@ -0,0 +1,989 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
++ * Copyright (C) 2026 snap24 <snap24@users.noreply.github.com>
++ *
 + * Reverse-engineered Chipone fingerprint wrapper driver (tran_fp / fpsensor)
 + * for interoperability on Infinix X6815D (MT6877, ICNF7319).
 + *
@@ -1022,6 +1026,7 @@ index 000000000..06a3657f3
 +late_initcall(tran_fp_init);
 +module_exit(tran_fp_exit);
 +
++MODULE_AUTHOR("snap24 <snap24@users.noreply.github.com>");
 +MODULE_DESCRIPTION("Infinix X6815D Chipone fpsensor tran_fp wrapper driver");
 +MODULE_LICENSE("GPL v2");
 -- 
